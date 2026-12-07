@@ -1,4 +1,5 @@
 import { gsap, SplitText, reducedMotion } from "./reveal.js";
+import { fitText, observeFit } from "./fit-text.js";
 
 const CARD_DROP = 0.7;
 const CARD_TEXT_IN = 0.7;
@@ -28,11 +29,69 @@ export function createTransitionManager(
   card = document.querySelector("#menu-card"),
 ) {
   const title = card.querySelector(".transition-card-title");
+  const loading = document.createElement("div");
+  loading.className = "transition-loading";
+  loading.setAttribute("aria-live", "off");
+  loading.innerHTML = '<span class="transition-loading-mask"><span class="transition-loading-copy"><span>LOADING</span><span class="transition-loading-number">000</span></span></span>';
+  card.append(loading);
   let timeline = null;
   let split = null;
+  let stopTitleFit = null;
   let active = false;
 
+  async function preloadPhase(preload, setupPromise = Promise.resolve()) {
+    if (typeof preload !== "function") { await setupPromise; return; }
+    let loadedFraction = 0;
+    let timedOut = false;
+    const work = Promise.resolve(setupPromise).then(() => preload((value) => {
+      loadedFraction = Math.max(loadedFraction, Math.max(0, Math.min(1, Number(value) || 0)));
+    })).then(() => { loadedFraction = 1; }, (error) => { throw error; });
+    if (reducedMotion) {
+      await Promise.race([work, new Promise((resolve) => setTimeout(resolve, 10000))]);
+      return;
+    }
+
+    loading.style.display = "block";
+    const copy = loading.querySelector(".transition-loading-copy");
+    const number = loading.querySelector(".transition-loading-number");
+    gsap.set(copy, { yPercent: 0 });
+    const startedAt = performance.now();
+    await new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (error = null) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(safetyTimer);
+        error ? reject(error) : resolve();
+      };
+      const safetyTimer = setTimeout(() => {
+        timedOut = true;
+        number.textContent = "100";
+        finish();
+      }, 10000);
+      work.catch((error) => finish(error));
+      const tick = () => {
+        if (settled) return;
+        const elapsed = performance.now() - startedAt;
+        const timeProgress = Math.min(1, elapsed / 3000);
+        const easedTime = 1 - Math.pow(1 - timeProgress, 3);
+        const displayed = timedOut ? 1 : Math.min(easedTime, loadedFraction);
+        number.textContent = String(Math.floor(displayed * 100)).padStart(3, "0");
+        if (elapsed >= 3000 && loadedFraction >= 1) {
+          number.textContent = "100";
+          finish();
+          return;
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await new Promise((resolve) => gsap.to(copy, { yPercent: -110, duration: .25, ease: "hop2", onComplete: resolve }));
+    loading.style.display = "none";
+  }
+
   function clearTitle() {
+    stopTitleFit?.(); stopTitleFit = null;
     split?.revert();
     split = null;
     title.textContent = "";
@@ -44,6 +103,7 @@ export function createTransitionManager(
     color = "#e0e2db",
     fromMenu = false,
     onCovered = () => {},
+    preload = null,
     onLiftStart = () => {},
     onComplete = () => {},
     onError = () => {},
@@ -64,6 +124,9 @@ export function createTransitionManager(
     const ink = readableInk(color);
 
     card.style.display = "block";
+    const fitCardTitle = () => fitText(title, { maxWidth: window.innerWidth * .88, maxHeight: window.innerHeight * .8, minPx: 22, maxPx: matchMedia("(max-width: 768px)").matches ? window.innerWidth * .24 : Math.min(window.innerWidth * .15, 280), maxLines: 2 });
+    stopTitleFit = observeFit(title, fitCardTitle);
+    fitCardTitle();
     card.setAttribute("aria-hidden", "false");
     card.inert = true;
     card.classList.add("is-transitioning");
@@ -81,6 +144,7 @@ export function createTransitionManager(
     const timelinePromise = new Promise((resolve) => {
       const finish = (ok = true) => {
         clearTitle();
+        loading.style.display = "none";
         card.classList.remove("is-transitioning");
         pageLayer.classList.remove("is-transition-moving");
         card.style.pointerEvents = "none";
@@ -150,8 +214,8 @@ export function createTransitionManager(
             );
         }
         timeline.addPause(durationScale, () => {
-          Promise.resolve()
-            .then(() => onCovered(timeline))
+          const setup = Promise.resolve().then(() => onCovered(timeline));
+          preloadPhase(preload, setup)
             .then(
               () => timeline?.resume(),
               (error) => {
@@ -271,8 +335,8 @@ export function createTransitionManager(
 
         // Pause at full cover until the new view is ready and mounted underneath.
         timeline.addPause(CARD_DROP, () => {
-          Promise.resolve()
-            .then(() => onCovered(timeline))
+          const setup = Promise.resolve().then(() => onCovered(timeline));
+          preloadPhase(preload, setup)
             .then(
               () => timeline?.resume(),
               (error) => {

@@ -105,14 +105,14 @@ export function createRouter() {
     };
   }
 
-  async function make(route) {
+  async function make(route, { deferReady = false } = {}) {
     const node = document.createElement("div");
     node.className = "page-view";
     node.dataset.route = route;
     if (route.startsWith("/photography/"))
       node.classList.add("page-view-project");
     const view = createView(route, node);
-    await (view.ready?.() || Promise.resolve());
+    if (!deferReady) await (view.ready?.() || Promise.resolve());
     return { route, node, view };
   }
 
@@ -194,7 +194,7 @@ export function createRouter() {
       currentView.stop?.();
       currentStopped = true;
     }
-    const prepared = make(route);
+    const prepared = make(route, { deferReady: route.startsWith("/photography/") });
     try {
       const presentation = await presentationFor(
         route,
@@ -212,6 +212,9 @@ export function createRouter() {
           layer.inert = true;
           currentView?.play?.(timeline, 1.75);
         },
+        preload: route.startsWith("/photography/")
+          ? (onProgress) => currentView?.preload?.(onProgress)
+          : null,
         onLiftStart: options.onLiftStart,
         onError: (error) => {
           console.error(

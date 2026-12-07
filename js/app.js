@@ -48,7 +48,26 @@ function preloadImages() {
   else window.setTimeout(preload, 250);
 }
 
+function checkConfiguredImagesInDev() {
+  if (!new URLSearchParams(location.search).has("dev")) return;
+  const sources = new Set([
+    ...Object.values(siteConfig.imagePaths),
+    ...siteConfig.photography.projects.flatMap((project) => [project.cover, ...project.images]),
+  ]);
+  const warned = new Set();
+  sources.forEach((src) => {
+    const image = new Image();
+    image.onerror = () => {
+      if (warned.has(src)) return;
+      warned.add(src);
+      console.warn(`[assets] Missing configured image: ${src}`);
+    };
+    image.src = src;
+  });
+}
+
 preloadImages();
+checkConfiguredImagesInDev();
 // SplitText measures the final font metrics, so build the menu after the font is ready.
 document.fonts.ready.then(() => {
   createNavigation(router);

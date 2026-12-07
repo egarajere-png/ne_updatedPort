@@ -1,0 +1,2 @@
+/* Utility classes only; the existing site's CSS keeps control of base styles. */
+@tailwind utilities;

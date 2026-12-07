@@ -1,18 +1,31 @@
 const colorCache = new Map();
 const visualCache = new Map();
+const warnedMissingImages = new Set();
 
 const fallbackColor = "#2a1612";
 
 function loadImage(src) {
   return new Promise((resolve, reject) => {
     const image = new Image();
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
     image.decoding = "async";
     image.crossOrigin = "anonymous";
-    image.onload = () => resolve(image);
-    image.onerror = reject;
+    image.onload = () => {
+      if (typeof image.decode === "function") image.decode().then(() => finish(image), () => finish(image));
+      else finish(image);
+    };
+    image.onerror = (error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
     image.src = src;
-    if (image.complete && image.naturalWidth) resolve(image);
-    else image.decode?.().then(() => resolve(image), () => {});
+    if (image.complete && image.naturalWidth) image.onload();
   });
 }
 
@@ -59,6 +72,10 @@ export async function visualForImage(src, fallback = fallbackColor) {
         return { src, backdrop: src, color: fallback, width: image.naturalWidth, height: image.naturalHeight, image };
       }
     } catch {
+      if (!warnedMissingImages.has(src)) {
+        warnedMissingImages.add(src);
+        console.warn(`[assets] Missing or unreadable image: ${src}`);
+      }
       return { src, backdrop: src, color: fallback, width: 1, height: 1, image: null };
     }
   })();

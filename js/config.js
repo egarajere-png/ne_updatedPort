@@ -2,7 +2,7 @@
 export const siteConfig = {
   imagePaths: {
     image1: "assets/photography/colour-in-the-dark/colour-in-the-dark-1.jpg",
-    image2: "assets/photography/flourphotography/FLOURPHOTOGRAPY-1.jpg",
+    image2: "assets/photography/flourphotography/FLOURPHOTOGRAPHY-1.jpg",
     image3: "assets/photography/ndegeimages/NDEGE-1.jpg",
     image4: "assets/photography/unknown/unknown1.jpg",
     image5: "assets/photography/togetherpositive/together1.jpg",

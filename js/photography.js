@@ -3,6 +3,7 @@ import { SplitText, reducedMotion } from "./reveal.js";
 import { siteConfig } from "./config.js";
 import { backdropForProject, preloadProjectImages } from "./theme.js";
 import { getCursor } from "./cursor.js";
+import { fitText, observeFit } from "./fit-text.js";
 
 gsap.registerPlugin(SplitText);
 
@@ -98,9 +99,10 @@ export function createPhotographyView(root, { navigate } = {}) {
     else layerWrap.append(button);
     const titleEl = button.querySelector(".photo-title");
     const split = SplitText.create(titleEl, {
-      type: "words",
-      mask: "words",
+      type: "words,chars",
+      mask: "chars",
       wordsClass: "photo-title-word",
+      charsClass: "photo-title-char",
     });
     const layer = {
       project,
@@ -109,6 +111,7 @@ export function createPhotographyView(root, { navigate } = {}) {
       titleEl,
       words: split.words,
       split,
+      stopFit: observeFit(titleEl, () => fitText(titleEl, { maxWidth: geo.w * .88, maxHeight: geo.h * .6, minPx: 22, maxPx: matchMedia('(max-width: 768px)').matches ? window.innerWidth * .16 : 144, maxLines: matchMedia('(max-width: 768px)').matches ? 3 : 2 })),
     };
     button.addEventListener("pointerenter", () => {
       if (layers.at(-1) === layer) cursor?.show("OPEN");
@@ -296,6 +299,7 @@ export function createPhotographyView(root, { navigate } = {}) {
     cancelAnimationFrame(layoutFrame);
     layoutFrame = requestAnimationFrame(() => {
       layout();
+      layers.forEach((layer) => fitText(layer.titleEl, { maxWidth: geo.w * .88, maxHeight: geo.h * .6, minPx: 22, maxPx: matchMedia('(max-width: 768px)').matches ? window.innerWidth * .16 : 144, maxLines: matchMedia('(max-width: 768px)').matches ? 3 : 2 }));
       if (!busy) setNearLayers();
       updateScrollHintLabel();
     });
@@ -303,11 +307,12 @@ export function createPhotographyView(root, { navigate } = {}) {
 
   function initialize() {
     layout();
-    layers.forEach(({ split }) => split.revert());
+    layers.forEach(({ split, stopFit }) => { stopFit?.(); split.revert(); });
     layers = [];
     for (let p = 0; p < VISIBLE; p++) {
       layers.push(createLayer(mod(active - FRONT + p, projects.length)));
     }
+    layers.forEach((layer) => fitText(layer.titleEl, { maxWidth: geo.w * .88, maxHeight: geo.h * .6, minPx: 22, maxPx: matchMedia('(max-width: 768px)').matches ? window.innerWidth * .16 : 144, maxLines: matchMedia('(max-width: 768px)').matches ? 3 : 2 }));
     setNearLayers();
     const initialProject = projects[active];
     backdropNodes[backdropIndex].style.backgroundImage =
@@ -361,7 +366,7 @@ export function createPhotographyView(root, { navigate } = {}) {
     incoming.theme =
       projects[incomingIndex].theme || projects[incomingIndex].visual.color;
     gsap.set(incoming.button, {
-      ...pos(down ? FRONT - 1.2 : -1),
+      ...pos(down ? FRONT + OVERSHOOT : -1),
       opacity: 0,
       pointerEvents: "none",
     });
@@ -377,6 +382,7 @@ export function createPhotographyView(root, { navigate } = {}) {
         ease: reducedMotion ? "power1.out" : EASE,
       },
       onComplete: () => {
+        outgoing.stopFit?.();
         outgoing.split.revert();
         outgoing.button.remove();
         layers = down
@@ -438,6 +444,8 @@ export function createPhotographyView(root, { navigate } = {}) {
           },
           0,
         );
+      } else if (down && layer === oldFront) {
+        timeline.to(layer.button, { ...pos(FRONT - 1), opacity: slotOpacity(FRONT - 1) }, 0);
       } else {
         timeline.to(
           layer.button,
@@ -666,7 +674,7 @@ export function createPhotographyView(root, { navigate } = {}) {
     stop,
     destroy() {
       stop();
-      layers.forEach(({ split }) => split.revert());
+      layers.forEach(({ split, stopFit }) => { stopFit?.(); split.revert(); });
       root.remove();
     },
   };
